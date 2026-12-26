@@ -10,13 +10,18 @@ class Head(nn.Module):
         self.value = nn.Linear(n_embd, head_size, bias=False)
         self.register_buffer("mask", torch.tril(torch.ones(block_size, block_size)))
 
-    def forward(self, x):
+    def forward(self, x, cache=None):
         T = x.shape[1]
         k, q, v = self.key(x), self.query(x), self.value(x)
+        if cache is not None:
+            if "k" in cache:
+                k = torch.cat([cache["k"], k], dim=1)
+                v = torch.cat([cache["v"], v], dim=1)
+            cache["k"], cache["v"] = k, v
         scores = q @ k.transpose(-2, -1) * k.shape[-1] ** -0.5
-        scores = scores.masked_fill(self.mask[:T, :T] == 0, float("-inf"))
-        return F.softmax(scores, dim=-1) @ v
-
+        if T > 1:
+            scores = scores.masked_fill(self.mask[:T, :T] == 0, float("-inf"))
+        return F.softmax(scores, dim=-1) @ v 
 class MultiHead(nn.Module):
     def __init__(self, n_embd, n_head, block_size):
         super().__init__()
@@ -24,9 +29,9 @@ class MultiHead(nn.Module):
             [Head(n_embd, n_embd // n_head, block_size) for _ in range(n_head)])
         self.proj = nn.Linear(n_embd, n_embd)
 
-    def forward(self, x):
-        return self.proj(torch.cat([h(x) for h in self.heads], dim=-1))
-
+    def forward(self, x, cache=None):   # MultiHead
+        caches = cache or [None] * len(self.heads)
+        return self.proj(torch.cat([h(x, c) for h, c in zip(self.heads, caches)], dim=-1))
 class Block(nn.Module):
     def __init__(self, n_embd, n_head, block_size):
         super().__init__()
@@ -36,8 +41,8 @@ class Block(nn.Module):
         self.ff = nn.Sequential(nn.Linear(n_embd, 4 * n_embd), nn.GELU(),
                                 nn.Linear(4 * n_embd, n_embd))
 
-    def forward(self, x):
-        x = x + self.attn(self.ln1(x))
+    def forward(self, x, cache=None):   # Block
+        x = x + self.attn(self.ln1(x), cache)
         return x + self.ff(self.ln2(x))
     
 class GPT(nn.Module):
@@ -51,15 +56,20 @@ class GPT(nn.Module):
         self.ln = nn.LayerNorm(n_embd)
         self.head = nn.Linear(n_embd, vocab_size)
 
-    def forward(self, idx, targets=None):
-        positions = torch.arange(idx.shape[1], device=idx.device)
+    def new_cache(self):
+        return [[{} for _ in b.attn.heads] for b in self.blocks]
+
+    def forward(self, idx, targets=None, cache=None):
+        start = cache[0][0]["k"].shape[1] if cache and "k" in cache[0][0] else 0
+        positions = torch.arange(start, start + idx.shape[1], device=idx.device)
         x = self.tok_emb(idx) + self.pos_emb(positions)
-        logits = self.head(self.ln(self.blocks(x)))
+        for i, block in enumerate(self.blocks):
+            x = block(x, cache[i] if cache else None)
+        logits = self.head(self.ln(x))
         loss = None
         if targets is not None:
             loss = F.cross_entropy(logits.view(-1, logits.shape[-1]), targets.reshape(-1))
         return logits, loss
-
 if __name__ == "__main__":
     head = Head(n_embd=32, head_size=16, block_size=64)
     x = torch.randn(2, 8, 32)
