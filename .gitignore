@@ -1,18 +1,6 @@
-﻿# Byte-compiled / virtual environments
+﻿.venv/
 __pycache__/
 *.py[cod]
-
-venv/
-env/
-
-# Node / frontend
-node_modules/
-dist/
-build/
-
-# Secrets & OS files
+data/
+*.pt
 .env
-.env.*
-!.env.example
-.DS_Store
-Thumbs.db
