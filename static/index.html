@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Mini GPT</title>
+  <style>
+    body { font-family: sans-serif; max-width: 700px; margin: 40px auto; }
+    input, button { padding: 8px; }
+    pre { background: #f4f4f4; padding: 16px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Mini GPT</h1>
+  <input id="prompt" value="ROMEO:">
+  <label>Temperature <input id="temp" type="range" min="0.2" max="1.5" step="0.1" value="0.8"></label>
+  <button id="go">Generate</button>
+  <pre id="out"></pre>
+  <script>
+    const $ = id => document.getElementById(id);
+    $("go").onclick = async () => {
+      $("go").disabled = true;
+      $("out").textContent = $("prompt").value;
+      const query = new URLSearchParams({ prompt: $("prompt").value, temperature: $("temp").value });
+      const reader = (await fetch("/generate?" + query)).body
+        .pipeThrough(new TextDecoderStream()).getReader();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        $("out").textContent += value;
+      }
+      $("go").disabled = false;
+    };
+  </script>
+</body>
+</html>

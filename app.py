@@ -1,3 +1,4 @@
+from fastapi.responses import FileResponse
 import torch
 import torch.nn.functional as F
 from fastapi import FastAPI, Query
@@ -30,3 +31,7 @@ def generate(prompt: str = "ROMEO:", max_new: int = Query(200, ge=1, le=1000),
              temperature: float = Query(0.8, gt=0, le=2)):
     clean = "".join(c for c in prompt if c in tok.stoi) or "\n"
     return StreamingResponse(stream(clean, max_new, temperature), media_type="text/plain")
+
+@app.get("/")
+def home():
+    return FileResponse("static/index.html")
